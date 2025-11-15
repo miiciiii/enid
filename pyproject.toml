@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "enid"
+version = "1.0.0"
+description = "ENID — Environment Navigator & Integrated Development"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENCE"]
+authors = [
+    {name = "Justin John Mico Villaflor", email = "micovillaflor.comsci.dev@gmail.com"}
+]
+keywords = ["cli", "development", "workspace", "project-management", "organization"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/miiciiii/enid"
+Repository = "https://github.com/miiciiii/enid"
+Issues = "https://github.com/miiciiii/enid/issues"
+
+[project.scripts]
+enid = "enid.cli:main"
+
+[tool.setuptools]
+packages = ["enid"]
