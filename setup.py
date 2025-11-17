@@ -12,9 +12,10 @@ setup(
     install_requires=[],  # Add any dependencies here if needed
     entry_points={
         "console_scripts": [
-            "enid=enid.cli:main",  # Makes `enid` a global command
+            "enid-py=enid.cli:main",  # Python backend (called by enid.bat)
         ],
     },
+    scripts=["enid.bat"],  # Install enid.bat as the primary entry point
     author="Justin",
     author_email="micovillaflor.comsci.dev@gmail.com",
     description="ENID — Environment Navigator & Integrated Development",

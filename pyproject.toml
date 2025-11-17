@@ -33,7 +33,7 @@ Repository = "https://github.com/miiciiii/enid"
 Issues = "https://github.com/miiciiii/enid/issues"
 
 [project.scripts]
-enid = "enid.cli:main"
+enid-py = "enid.cli:main"
 
 [tool.setuptools]
 packages = ["enid"]

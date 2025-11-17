@@ -16,6 +16,7 @@ ENID helps developers maintain a clean, organized filesystem by creating a stand
 - **Playground Mode** - Dedicated space for experimental and learning projects
 - **Archive System** - Easy archiving of completed projects
 - **Interactive Prompts** - Safe operations with confirmation prompts
+- **Quick Navigation** - Jump to any project directory with interactive selection
 
 ## Installation
 
@@ -28,6 +29,10 @@ pip install -e .
 ```
 
 This will install ENID and make the `enid` command globally available.
+
+### Setting Up Quick Navigation (Windows Only)
+
+Quick directory navigation is automatically enabled during installation. Simply run `enid init` to set up the command.
 
 ## Quick Start
 
@@ -153,6 +158,14 @@ enid archive <project_name>                  # Archive a project
 enid archive list [client_name]              # List archived projects
 ```
 
+### Navigation
+
+```bash
+enid jump                                    # Interactive navigation with automatic CD
+```
+
+**Note:** The `enid jump` command allows you to select a project and automatically changes your Command Prompt directory to it.
+
 ## Configuration
 
 To customize the root directory and paths, edit the configuration section in `enid/cli.py`:
@@ -180,11 +193,20 @@ enid create project WebsiteRedesign
 # 4. Work on the project...
 cd WebsiteRedesign/Src
 
-# 5. When complete, archive it
+# 5. Quickly jump to another project
+enid jump
+# Select from interactive list:
+# 1. Acme/WebsiteRedesign
+# 2. Acme/MobileApp
+# 3. Playground/TestApp
+# Enter: 2
+# -> Now you're in D:/Projects/Acme/Active/MobileApp
+
+# 6. When complete, archive it
 cd ..  # Back to Active/
 enid archive WebsiteRedesign
 
-# 6. Check archived projects
+# 7. Check archived projects
 enid archive list Acme
 ```
 
