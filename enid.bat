@@ -14,8 +14,8 @@ REM Delete old temp file if it exists
 set JUMP_FILE=%TEMP%\enid_jump_path.tmp
 if exist "%JUMP_FILE%" del "%JUMP_FILE%" 2>nul
 
-REM Run enid-py.exe jump (output goes directly to console)
-enid-py.exe jump
+REM Run enid-py.exe jump with all arguments (output goes directly to console)
+enid-py.exe jump %2 %3 %4 %5 %6 %7 %8 %9
 
 REM Read the path from temp file if it was created
 set "JUMP_PATH="
