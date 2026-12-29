@@ -27,6 +27,18 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v enid-py >/dev/null 2>&1; then enid-py claude sync --auto; fi",
+            "async": true,
+            "timeout": 180
+          }
+        ]
+      }
     ]
   }
 }
