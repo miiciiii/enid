@@ -40,12 +40,15 @@ gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F number=<NUMBER> -f 
 
 ## 2. Open the code without touching the user's work
 
-Never switch branches or stash in the user's checkout. If it is a clone of the PR's repo, use a separate worktree in a temporary folder:
+Never switch branches or stash in the user's checkout. If it is a clone of the PR's repo, use a separate worktree inside the project, never in the system temp folder. `<project root>` is the first path in `git worktree list`:
 
 ```bash
 git fetch origin pull/<NUMBER>/head
-git worktree add --detach <temp-folder> <headRefOid>
+git worktree add --detach "<project root>/.claude/worktrees/pr-<NUMBER>" <headRefOid>
 ```
+
+- If `git check-ignore -q .claude/worktrees/x` fails in the project root, first add `/.claude/worktrees/` to the file printed by `git rev-parse --git-path info/exclude`, so the worktree does not show up as a change.
+- If that folder already exists from an earlier review, check it for unpushed work before reusing or removing it.
 
 If there is no local clone, review from the diff, read full files with `gh api`, and rely on the GitHub checks for test results.
 
@@ -121,13 +124,13 @@ Do this for every PR, small ones too. Hidden bugs often sit in changes where eve
 
 ### Run the checks
 
-Run the project's own type check, lint, tests and build in the worktree, installing dependencies there if needed. Run independent ones in parallel. If the PR comes from a fork (`isCrossRepository`), ask first, because this runs the author's code on the user's computer.
+Run the project's own type check, lint, tests and build in the worktree. Install its dependencies there first, because tools can otherwise silently use the main checkout's `node_modules`. Run independent ones in parallel. If the PR comes from a fork (`isCrossRepository`), ask first, because this runs the author's code on the user's computer.
 
 If a check fails, see whether it also fails on the base branch. Do not blame the PR for a problem that was already there.
 
 ### Prove the serious bugs
 
-For each suspected Critical or High bug, write a small throwaway test in the temporary worktree that triggers it, and run it.
+For each suspected Critical or High bug, write a small throwaway test in the worktree that triggers it, and run it.
 
 - It fails the way you expected: the bug is real. Mention the test in the finding.
 - It passes: you were wrong about the cause. Look again, or drop the finding.
@@ -240,6 +243,6 @@ gh api --method POST "repos/<owner>/<repo>/pulls/<NUMBER>/reviews" --input <file
 
 ## 7. Clean up
 
-Remove the worktree with `git worktree remove <temp-folder>` once nothing in it is needed. If it still has unpushed fixes, keep it and tell the user where it is.
+Remove the worktree with `git worktree remove "<project root>/.claude/worktrees/pr-<NUMBER>"` once nothing in it is needed. If it still has unpushed fixes, keep it and tell the user where it is.
 
 Finish with the PR link and what was done: posted, fixed, or nothing.
