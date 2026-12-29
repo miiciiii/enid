@@ -74,9 +74,9 @@ Use the **large** review if any of these is true. Otherwise use the **small** on
 
 Tell the user in one line which size was chosen and why.
 
-**Small:** review it yourself with the checklist in step 4.
+**Small:** do all of step 4 yourself.
 
-**Large:** run these agents in parallel. Give each one the PR's goal, the diff, the worktree path and the engineering principles, and tell it to report only and not edit files.
+**Large:** do step 4 and also run these agents in parallel. Give each one the PR's goal, the diff, the worktree path and the engineering principles, and tell it to report only and not edit files.
 
 | Agent | Looks for |
 |---|---|
@@ -86,10 +86,14 @@ Tell the user in one line which size was chosen and why.
 | `ecc:type-design-analyzer` | Weak types (skip if the code has no types) |
 | `ecc:comment-analyzer` | Wrong or outdated comments |
 | `ecc:code-simplifier` | Needless complexity |
+| Language experts, only for what the PR changes: `ecc:typescript-reviewer`, `ecc:react-reviewer`, `ecc:vue-reviewer`, `ecc:python-reviewer`, `ecc:database-reviewer` (SQL and migrations), or the matching one for another language | Mistakes specific to that language or database |
+| `ecc:security-reviewer`, only if the PR touches something risky | Security holes |
 
-If the ECC agents are not available, go through the same six areas yourself.
+If the ECC agents are not available, go through the same areas yourself.
 
 ## 4. Review
+
+### Checklist
 
 Read each changed file in full, not only the changed lines, and check the code that calls it.
 
@@ -104,9 +108,39 @@ Read each changed file in full, not only the changed lines, and check the code t
 - **Engineering principles:** does the changed code break any of them? They are a toolbox, not a checklist, so a change does not have to use every one. It counts only if you can name the principle, show where, and say what real problem it causes. When two principles conflict, prefer the simpler option.
 - **Leftover work:** unfinished checklist items in the PR or its issue, new TODO or FIXME notes, placeholder code, "will do later" remarks, and unresolved review comments or requested changes. Check each against the current code: it does not count if it was already handled.
 
+### Hunt for hidden bugs
+
+Do this for every PR, small ones too. Hidden bugs often sit in changes where every line looks fine.
+
+**Follow the impact.** For each function, type, API, database column, setting or shared component whose behavior changed, search the whole repo for everything that uses it. Open those places, including the ones the PR did not touch, and check that they still work. Look for callers that still expect the old result, saved or cached data in the old format, and code that must be deployed in a certain order. Do not guess from file names.
+
+**Follow each click.** Only if the PR changes the screen or shared state. For each button, form or toggle it affects, list every step the handler runs, in order, and what each step reads, sets and resets.
+- Does a later step undo an earlier one?
+- Can async steps finish in the wrong order, or run twice on a double click?
+- Is the final result what the label promises, also when a step fails?
+
+### Run the checks
+
 Run the project's own type check, lint, tests and build in the worktree, installing dependencies there if needed. Run independent ones in parallel. If the PR comes from a fork (`isCrossRepository`), ask first, because this runs the author's code on the user's computer.
 
 If a check fails, see whether it also fails on the base branch. Do not blame the PR for a problem that was already there.
+
+### Prove the serious bugs
+
+For each suspected Critical or High bug, write a small throwaway test in the temporary worktree that triggers it, and run it.
+
+- It fails the way you expected: the bug is real. Mention the test in the finding.
+- It passes: you were wrong about the cause. Look again, or drop the finding.
+- It cannot be tested this way: explain the exact steps that lead to the bug instead, and say that it was not run.
+
+Never run these tests against a real database, a real service or real customer data; use fakes. For a fork, the permission from "Run the checks" is needed here too. Delete the throwaway tests afterwards, unless the user picks fix and wants to keep them.
+
+### Get a second opinion
+
+Only for large reviews. For each Critical or High finding that a test did not prove, start one fresh agent with the finding, the diff and the worktree path. Ask it to prove the finding wrong using the code.
+
+- It shows with evidence that the finding is wrong: check that evidence, then drop the finding.
+- It is unsure: keep the finding and say that it is not fully confirmed.
 
 ## 5. Show the findings
 
@@ -163,7 +197,7 @@ Then, for each FAILED PR only, list what is left in plain words:
 Checks: tests passed, lint passed, build failed (<reason>)
 ```
 
-For a PASSED PR, add nothing except a missing approval. Never say a check passed if it was not run.
+For a PASSED PR, add nothing except a missing approval. PASSED means that no problem was found, not that there are no bugs, so never promise that. Never say a check passed if it was not run.
 
 ## 6. Ask what to do next
 
