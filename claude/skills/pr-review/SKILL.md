@@ -1,12 +1,16 @@
 ---
 name: pr-review
-description: Review a GitHub pull request, show the findings, then ask whether to fix them or request changes on the PR. Use when the user asks to review, check or look over a PR, their own or a teammate's, or asks if a PR is ready to merge.
-argument-hint: "[PR number or URL, blank for the current branch's PR]"
+description: Review one or more GitHub pull requests and report a table with PR ID, title, author and a PASSED or FAILED verdict, then ask whether to fix the problems or request changes. Use when the user asks to review, check or look over PRs, their own or a teammate's, or asks if a PR is done or ready to merge.
+argument-hint: "[PR numbers or URLs, 'all' for every open PR, blank for the current branch's PR]"
 ---
 
 # PR Review
 
-PR to review: $ARGUMENTS (if blank, use the current branch's PR).
+PRs to review: $ARGUMENTS
+
+- Blank: the current branch's PR.
+- Several numbers or URLs: do steps 1 to 4 for each PR, then show one table for all of them.
+- `all`: every open PR in this repo (`gh pr list --state open --limit 100`). If there are more than 5, show the list and ask which ones to review.
 
 Two rules for the whole review:
 
@@ -16,10 +20,17 @@ Two rules for the whole review:
 ## 1. Get the PR
 
 ```bash
-gh pr view <PR> --json number,title,body,url,state,isDraft,author,baseRefName,headRefName,headRefOid,isCrossRepository,additions,deletions,changedFiles,closingIssuesReferences
+gh pr view <PR> --json number,title,body,url,state,isDraft,author,baseRefName,headRefName,headRefOid,isCrossRepository,additions,deletions,changedFiles,closingIssuesReferences,mergeable,mergeStateStatus,reviewDecision,comments,reviews
 gh pr diff <PR>
 gh pr checks <PR>
 gh api user --jq .login
+gh api graphql --paginate -F owner=<owner> -F repo=<repo> -F number=<NUMBER> -f query='
+  query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+    repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { isResolved path line comments(first: 20) { nodes { author { login } body } } }
+      } } } }'
 ```
 
 - If `gh` is missing or not signed in, or the PR does not exist, stop and say so.
@@ -36,7 +47,7 @@ git fetch origin pull/<NUMBER>/head
 git worktree add --detach <temp-folder> <headRefOid>
 ```
 
-If there is no local clone, review from the diff, read full files with `gh api`, and say that the tests were not run.
+If there is no local clone, review from the diff, read full files with `gh api`, and rely on the GitHub checks for test results.
 
 Read the project's rules in the worktree: `CLAUDE.md`, `CONTRIBUTING.md`, and the lint and type settings.
 
@@ -77,6 +88,7 @@ Read each changed file in full, not only the changed lines, and check the code t
 - **Performance:** queries inside loops, unbounded work, large payloads
 - **Tests:** does the new behavior have tests that would fail without the change?
 - **Project fit:** follows the project's own patterns and rules
+- **Leftover work:** unfinished checklist items in the PR or its issue, new TODO or FIXME notes, placeholder code, "will do later" remarks, and unresolved review comments or requested changes. Check each against the current code: it does not count if it was already handled.
 
 Run the project's own type check, lint, tests and build in the worktree, installing dependencies there if needed. Run independent ones in parallel. If the PR comes from a fork (`isCrossRepository`), ask first, because this runs the author's code on the user's computer.
 
@@ -89,33 +101,56 @@ Before listing a finding, open the code and prove it: name the input or situatio
 | Level | Meaning |
 |---|---|
 | **Critical** | Security hole, data loss, or it breaks production |
-| **High** | A real bug, fix before merging |
-| **Medium** | Worth fixing, does not block merging |
-| **Low** | Optional |
+| **High** | A real bug |
+| **Medium** | Works, but has a real weakness, such as a missing test |
+| **Low** | Small, but still needs doing |
+| **Follow-up** | Work that is unfinished or left for later |
 
-Show the result in plain words:
+Do not list pure matters of taste. Anything you do list counts as work left on the PR, and so fails it.
+
+### Verdict
+
+There are only two verdicts. **PASSED** means the PR is completely done and can be merged as it is. All of these must be true:
+
+- No findings at any level, including Low
+- No notes, follow-up work or leftover work
+- It does everything the PR and its issue ask for
+- Tests, lint, type check, build and the GitHub checks pass, where the project has them. They must be finished, not still running. A check that passed on GitHub for this exact version counts, even if it was not run here.
+- No merge conflicts, and not a draft
+- Everything was reviewed, and nothing important was left unchecked
+
+Otherwise it is **FAILED**. If something could not be checked, it is FAILED with that as the reason. Never give a "passed, but...": if there is a "but", it is FAILED.
+
+A teammate's approval that is still missing is not work on the PR, so it does not fail it. Mention it under the table.
+
+### Report
+
+Always start with this table, one row per PR, even for a single PR:
+
+| PR ID | Title | Author | Verdict |
+|---|---|---|---|
+| [#42](url) | Add login page | maria | ✅ PASSED |
+| [#43](url) | Fix invoice total | juan | ❌ FAILED |
+
+Then, for each FAILED PR only, list what is left in plain words:
 
 ```
-PR #42: <title> (your PR | by <author>)
-Verdict: Ready to merge | Fix first | Do not merge
-<1-2 sentences: what the PR does and the main reason for the verdict>
-
+#43 Fix invoice total: 2 things left
 1. [High] <problem in one line> (path/file.ts:88)
    What happens: <the situation and the result>
    Fix: <what to change>
+2. [Follow-up] <work that is not finished yet>
 
 Checks: tests passed, lint passed, build failed (<reason>)
-Not covered: <anything skipped, or leave this line out>
 ```
 
-- **Fix first** if there is any High finding or the PR breaks a check. **Do not merge** if there is any Critical finding.
-- Never say a check passed if it was not run.
+For a PASSED PR, add nothing except a missing approval. Never say a check passed if it was not run.
 
 ## 6. Ask what to do next
 
-Ask with AskUserQuestion, and let the user choose which findings to include. Offer only what applies:
+Ask with AskUserQuestion, and let the user choose which findings to include. With several PRs, ask which PR to handle first, then go one at a time. Offer only what applies:
 
-| | Problems found | No problems |
+| | FAILED | PASSED |
 |---|---|---|
 | **Teammate's PR** | Request changes, fix it ourselves, comment only, do nothing | Approve, comment only, do nothing |
 | **User's own PR** | Fix it, post the findings as a comment, do nothing | Do nothing, post a comment |
@@ -146,7 +181,7 @@ gh api --method POST "repos/<owner>/<repo>/pulls/<NUMBER>/reviews" --input <file
 ### If the user picks fix
 
 1. Fix only the chosen findings, in the worktree, with the smallest change that works. Add a test for each bug when the project has tests.
-2. Run the checks again and show the user what changed.
+2. Run the checks again, show the user what changed, and show the table again with the new verdict.
 3. Ask before committing and pushing. On a teammate's PR, say clearly that this pushes to their branch, and offer posting the fix as a suggestion instead.
 4. Push with `git push <PR head repo URL> HEAD:<headRefName>`. Never force push. If the push is refused, report it.
 
