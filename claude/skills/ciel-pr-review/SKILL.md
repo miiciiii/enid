@@ -1,10 +1,10 @@
 ---
-name: pr-review
+name: ciel-pr-review
 description: Review one or more GitHub pull requests and report a table with PR ID, title, author and a PASSED or FAILED verdict, including a check against the team's engineering principles, then ask whether to fix the problems or request changes. Use when the user asks to review, check or look over PRs, their own or a teammate's, or asks if a PR is done or ready to merge.
 argument-hint: "[PR numbers or URLs, 'all' for every open PR, blank for the current branch's PR]"
 ---
 
-# PR Review
+# CIEL PR Review
 
 PRs to review: $ARGUMENTS
 
