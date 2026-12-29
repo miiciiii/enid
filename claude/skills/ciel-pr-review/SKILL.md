@@ -1,6 +1,6 @@
 ---
 name: ciel-pr-review
-description: Review one or more GitHub pull requests and report a table with PR ID, title, author and a PASSED or FAILED verdict, including a check against the team's engineering principles, then ask whether to fix the problems or request changes. Use when the user asks to review, check or look over PRs, their own or a teammate's, or asks if a PR is done or ready to merge.
+description: Review one or more GitHub pull requests and report a table with PR ID, title, author, a PASSED or FAILED verdict and why it failed, including a check against the team's engineering principles, then ask whether to fix the problems or request changes. Use when the user asks to review, check or look over PRs, their own or a teammate's, or asks if a PR is done or ready to merge.
 argument-hint: "[PR numbers or URLs, 'all' for every open PR, blank for the current branch's PR]"
 ---
 
@@ -179,12 +179,19 @@ A teammate's approval that is still missing is not work on the PR, so it does no
 
 Always start with this table, one row per PR, even for a single PR:
 
-| PR ID | Title | Author | Principles | Verdict |
-|---|---|---|---|---|
-| [#42](url) | Add login page | maria | ✅ | ✅ PASSED |
-| [#43](url) | Fix invoice total | juan | ❌ DRY | ❌ FAILED |
+| PR ID | Title | Author | Principles | Verdict | Why it failed |
+|---|---|---|---|---|---|
+| [#42](url) | Add login page | maria | ✅ | ✅ PASSED | |
+| [#43](url) | Fix invoice total | juan | ❌ DRY | ❌ FAILED | **Bugs:** discounts are counted twice; refunds show the wrong total<br>**Also:** the tax rule is kept in two places; no test for refunds |
 
 In the Principles column, show ✅, or ❌ with the names of the principles that were broken. A ❌ there always means FAILED.
+
+In the "Why it failed" column, the user should understand the reasons without reading further:
+
+- Say what goes wrong or what is missing, in a few plain words each. Never give only a count or a label, such as "2 blockers", "smaller items" or "missing tests and docs". Say which behavior has no test and what the docs leave out.
+- Name every Critical and High finding under **Bugs:**. Put the rest under **Also:**, most important first, and combine similar ones. If there are no bugs, start with "No bugs found."
+- Leave out file paths, code names and fixes. Those go in the list below the table.
+- If the same reason fails every PR, such as GitHub checks that cannot start, say it once under the table instead of in each row. If it is a PR's only reason, put it in that row too.
 
 Then, for each FAILED PR only, list what is left in plain words:
 
@@ -245,4 +252,4 @@ gh api --method POST "repos/<owner>/<repo>/pulls/<NUMBER>/reviews" --input <file
 
 Remove the worktree with `git worktree remove "<project root>/.claude/worktrees/pr-<NUMBER>"` once nothing in it is needed. If it still has unpushed fixes, keep it and tell the user where it is.
 
-Finish with the PR link and what was done: posted, fixed, or nothing.
+Finish with one row per PR: the link, what was done (posted, fixed, or nothing), and the main reasons in plain words, following the rules for the "Why it failed" column. Never sum up a PR as only a number of blockers or findings, here or in any progress update.
