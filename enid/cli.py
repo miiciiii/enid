@@ -1,17 +1,61 @@
 #!/usr/bin/env python3
+import json
 import os
+import re
+import subprocess
 import sys
+import sysconfig
 import shutil
 from pathlib import Path
+
+from enid import claude_setup
 
 # ----------------------------
 # CONFIGURATION
 # ----------------------------
-ROOT = Path("D:/")
-PROJECTS_DIR = ROOT / "Projects"
-PLAYGROUND_DIR = ROOT / "Playground"
+DEFAULT_ROOT = Path("D:/")
+CONFIG_FILE = Path.home() / ".enid" / "config.json"  # remembers the drive chosen by 'enid init'
 
-ENV_VARS_DIR = ROOT / "Environment Variables"
+def set_root(root: Path):
+    """Point every workspace path at the given drive (or folder)."""
+    global ROOT, PROJECTS_DIR, PLAYGROUND_DIR, ENV_VARS_DIR
+    ROOT = root
+    PROJECTS_DIR = ROOT / "Projects"
+    PLAYGROUND_DIR = ROOT / "Playground"
+    ENV_VARS_DIR = ROOT / "Environment Variables"
+
+def load_root() -> Path:
+    try:
+        return Path(json.loads(CONFIG_FILE.read_text(encoding="utf-8"))["root"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return DEFAULT_ROOT
+
+def save_root(root: Path):
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(json.dumps({"root": root.as_posix()}) + "\n", encoding="utf-8")
+
+def choose_root(target=None) -> Path:
+    """Pick the drive for 'enid init'.
+
+    An explicit target wins. Otherwise use the current drive, except on the Windows
+    system drive, where the default (D:) is preferred if it exists.
+    """
+    if target:
+        if re.fullmatch(r"[A-Za-z]:?[\\/]*", target):
+            return Path(f"{target[0].upper()}:/")
+        return Path(target).resolve()
+
+    current = Path(Path.cwd().anchor)
+    system = Path(os.environ.get("SystemDrive", "C:") + "/")
+    on_drive = re.fullmatch(r"[A-Za-z]:", current.drive) is not None
+    if on_drive and current != system:
+        return current
+    if DEFAULT_ROOT.exists() or not on_drive:
+        return DEFAULT_ROOT
+    return current
+
+set_root(load_root())
+
 SKIP_DIRS = {"node_modules", ".git", ".next", "dist", "build", "__pycache__"}
 
 BANNER = r"""
@@ -50,6 +94,9 @@ def move_to_archive(src: Path, dest: Path):
         print(f"ERROR: Source does not exist: {src}")
         return False
     archive_path = dest / src.name
+    if archive_path.resolve() == src.resolve():
+        print(f"ERROR: {src} is already in that folder. Nothing was moved.")
+        return False
     if archive_path.exists():
         print(f"WARNING: Archive already exists: {archive_path}")
         if not confirm_prompt("Do you want to overwrite? (Y/N): "):
@@ -68,83 +115,99 @@ def list_subfolders(path: Path):
             print(p.name)
 
 def setup_jump_command():
-    """Setup enid.bat in Python Scripts directory for easy access."""
+    """Install the enid.bat and enid.ps1 wrappers next to enid-py.exe."""
     print("\nSetting up enid jump command...")
 
-    # Find the enid package directory
-    package_dir = Path(__file__).parent
-
-    # Find Python Scripts directory (where enid-py.exe is located)
-    scripts_dir = Path(sys.executable).parent / "Scripts"
+    repo_dir = Path(__file__).resolve().parent.parent
+    enid_exe = shutil.which("enid-py")
+    scripts_dir = Path(enid_exe).parent if enid_exe else Path(sysconfig.get_path("scripts"))
 
     if not scripts_dir.exists():
         print(f"WARNING: Python Scripts directory not found at {scripts_dir}")
         return
 
-    # Install enid.bat wrapper (primary entry point)
-    enid_bat_locations = [
-        package_dir.parent / "enid.bat",  # Development mode (pip install -e .)
-        package_dir / "enid.bat",         # Installed with package
-    ]
+    install_wrapper(repo_dir / "enid.bat", scripts_dir)
 
-    enid_bat_file = None
-    for location in enid_bat_locations:
-        if location.exists():
-            enid_bat_file = location
-            break
-
-    if enid_bat_file:
-        try:
-            shutil.copy2(str(enid_bat_file), str(scripts_dir / "enid.bat"))
-            print(f"SUCCESS: enid.bat wrapper installed to {scripts_dir}")
-        except Exception as e:
-            print(f"WARNING: Failed to copy enid.bat: {e}")
+    # PowerShell picks enid.ps1 over enid.bat, so a blocked script would break every
+    # enid command there. Only install it when scripts are allowed to run.
+    if powershell_allows_scripts():
+        install_wrapper(repo_dir / "enid.ps1", scripts_dir)
+        print("Note: You can now use 'enid jump' from Command Prompt and PowerShell!")
     else:
-        print(f"WARNING: enid.bat not found")
+        print("Note: You can now use 'enid jump' from Command Prompt.")
+        print("To use it in PowerShell too, run this in PowerShell, then run 'enid init' again:")
+        print("  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned")
 
-    print(f"Note: You can now use 'enid jump' from anywhere in Command Prompt!")
+def install_wrapper(source: Path, scripts_dir: Path):
+    dest = scripts_dir / source.name
+    if not source.exists():
+        print(f"WARNING: {source.name} not found")
+        return
+    # Leave an identical file alone: enid.bat may be the script running us right now.
+    if dest.exists() and dest.read_bytes() == source.read_bytes():
+        return
+    try:
+        shutil.copyfile(source, dest)
+        print(f"SUCCESS: {source.name} installed to {scripts_dir}")
+    except OSError as e:
+        print(f"WARNING: Failed to copy {source.name}: {e}")
+
+def powershell_allows_scripts() -> bool:
+    # Drop the inherited per-process policy: we want what a normal window would use.
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() not in ("PSEXECUTIONPOLICYPREFERENCE", "PSMODULEPATH")}
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-ExecutionPolicy"],
+            capture_output=True, text=True, env=env, timeout=30, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.stdout.strip().lower() in ("remotesigned", "unrestricted", "bypass")
 
 # ----------------------------
 # CORE FUNCTIONS
 # ----------------------------
-def init_enid():
+WORKSPACE_FOLDERS = [
+    "Projects",
+    "Playground/Active", "Playground/Archive", "Playground/Legacy",
+    "Personal/Photos", "Personal/Videos", "Personal/Documents", "Personal/Misc",
+    "Media/Music", "Media/Movies", "Media/Graphics",
+    "SystemFiles/Program Files", "SystemFiles/Drivers", "SystemFiles/Installers",
+    "SystemFiles/Backups", "SystemFiles/Configs",
+    "Downloads/Sorted",
+    "Stagging",
+]
+
+def init_enid(target=None, assume_yes=False):
+    """Set up this device: folders, the jump command and the saved Claude setup."""
     print_banner()
-    print("ENID will create the full folder architecture at:", ROOT)
-    if not confirm_prompt():
+    root = choose_root(target)
+    if not Path(root.anchor).exists():
+        print(f"ERROR: Drive not found: {root.anchor}")
+        print("Choose another one, for example: enid init E:")
+        return
+
+    print("ENID will set up your workspace at:", root)
+    if not assume_yes and not confirm_prompt():
         print("ERROR: Initialization cancelled.")
         return
 
-    # Projects/ folder
-    create_folder(PROJECTS_DIR)
+    # Safe to run again: folders that already exist are left as they are.
+    for folder in WORKSPACE_FOLDERS:
+        path = root / folder
+        if not path.exists():
+            path.mkdir(parents=True)
+            print(f"Created: {path}")
 
-    # Playground/ folder
-    create_folder(PLAYGROUND_DIR)
-    create_folder(PLAYGROUND_DIR / "Active")
-    create_folder(PLAYGROUND_DIR / "Archive")
-    create_folder(PLAYGROUND_DIR / "Legacy")
+    set_root(root)
+    save_root(root)
+    print("\nSUCCESS: Workspace ready at", root)
 
-    # Personal/
-    for folder in ["Photos", "Videos", "Documents", "Misc"]:
-        create_folder(ROOT / "Personal" / folder)
-
-    # Media/
-    for folder in ["Music", "Movies", "Graphics"]:
-        create_folder(ROOT / "Media" / folder)
-
-    # SystemFiles/
-    for folder in ["Program Files", "Drivers", "Installers", "Backups", "Configs"]:
-        create_folder(ROOT / "SystemFiles" / folder)
-
-    # Downloads/Sorted
-    create_folder(ROOT / "Downloads" / "Sorted")
-
-    # Stagging/
-    create_folder(ROOT / "Stagging")
-
-    print("\nSUCCESS: Folder architecture initialized at", ROOT)
-
-    # Setup enid-jump.bat
     setup_jump_command()
+
+    if claude_setup.has_saved_setup():
+        claude_setup.restore(assume_yes)
 
 # ----------------------------
 # CLIENT FUNCTIONS
@@ -211,16 +274,17 @@ def list_active_projects(client_name=None):
 def archive_project(name: str):
     print_banner()
     cwd = Path.cwd()
+    name = name.rstrip("\\/")  # tab completion adds a trailing slash
+    if name in ("", ".", "..") or Path(name).name != name:
+        print("ERROR: Give just the project's folder name, for example: enid archive MyProject")
+        return
     if cwd.parent.parent == PROJECTS_DIR and cwd.name == "Active":
         dest = cwd.parent / "Archive"
     elif cwd.parent == PLAYGROUND_DIR and cwd.name == "Active":
         dest = PLAYGROUND_DIR / "Archive"
     else:
-        print("WARNING: You must be inside a client's Active folder or Playground/Active to archive a project.")
-        if not confirm_prompt("Do you want to continue anyway? (Y/N): "):
-            print("ERROR: Command cancelled.")
-            return
-        dest = cwd  # fallback
+        print("ERROR: You must be inside a client's Active folder or Playground/Active to archive a project.")
+        return
 
     src = cwd / name
     move_to_archive(src, dest)
@@ -572,14 +636,41 @@ def main():
     args = sys.argv[1:]
 
     if not args:
-        print("Usage:\n  enid init\n  enid create client|project|playground <name>\n  enid archive <project_name>\n  enid legacy (move Src to Legacy)\n  enid <client|project|active|archive|legacy|playground> list\n  enid jump [clients|playground]\n  enid env collect")
+        print("Usage:\n  enid init [drive] [--yes]\n  enid claude sync|backup|restore\n  enid create client|project|playground <name>\n  enid archive <project_name>\n  enid legacy (move Src to Legacy)\n  enid <client|project|active|archive|legacy|playground> list\n  enid jump [clients|playground]\n  enid env collect")
         return
 
     cmd = args[0].lower()
 
     # INIT
     if cmd == "init":
-        init_enid()
+        options = [a for a in args[1:] if a.startswith("-")]
+        targets = [a for a in args[1:] if not a.startswith("-")]
+        if len(targets) > 1 or any(o.lower() not in ("--yes", "-y") for o in options):
+            print("Usage: enid init [drive] [--yes]")
+            return
+        init_enid(targets[0] if targets else None, assume_yes=bool(options))
+
+    # CLAUDE
+    elif cmd == "claude":
+        action = [a.lower() for a in args[1:]]
+        if action in (["backup"], ["backup", "--force"]):
+            ok = claude_setup.backup(force="--force" in action)
+        elif action in (["sync"], ["sync", "--force"]):
+            ok = claude_setup.sync(force="--force" in action)
+        elif action == ["sync", "--auto"]:  # run by the Claude Code hook
+            claude_setup.sync(auto=True)
+            ok = True
+        elif action in (["restore"], ["restore", "--yes"]):
+            ok = claude_setup.restore(assume_yes="--yes" in action)
+        else:
+            print("Usage:\n  enid claude sync [--force]\n  enid claude backup [--force]\n  enid claude restore [--yes]")
+            return
+        if not ok:
+            sys.exit(1)
+
+    elif not PROJECTS_DIR.exists():
+        print(f"ERROR: No ENID workspace found at {ROOT}")
+        print("Run 'enid init' to set one up, or reconnect the drive.")
 
     # JUMP
     elif cmd == "jump":
@@ -611,11 +702,11 @@ def main():
 
     # ARCHIVE
     elif cmd == "archive":
-        if len(args) == 2:
-            archive_project(args[1])
-        elif len(args) > 1 and args[1].lower() == "list":
+        if len(args) > 1 and args[1].lower() == "list":
             client_name = args[2] if len(args) > 2 else None
             list_archived_projects(client_name)
+        elif len(args) == 2:
+            archive_project(args[1])
         else:
             print("Usage:\n  enid archive <project_name>\n  enid archive list [client_name]")
 

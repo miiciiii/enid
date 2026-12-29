@@ -37,6 +37,8 @@ ENV/
 
 # Claude
 .claude/
+# Saved Claude setup: keep everything, even folders matched above (lib/, build/, ...)
+!/claude/**
 
 # OS
 .DS_Store

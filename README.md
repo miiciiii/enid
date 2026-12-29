@@ -17,22 +17,34 @@ ENID helps developers maintain a clean, organized filesystem by creating a stand
 - **Archive System** - Easy archiving of completed projects
 - **Interactive Prompts** - Safe operations with confirmation prompts
 - **Quick Navigation** - Jump to any project directory with interactive selection
+- **Portable Claude Code Setup** - Carry your settings, skills, hooks and plugins to every device
 
 ## Installation
 
-### From Source
+### Set Up a New Device
+
+Install [Git](https://git-scm.com), [Python 3.10+](https://www.python.org) and
+[Claude Code](https://claude.com/claude-code), then:
 
 ```bash
 git clone https://github.com/miiciiii/enid.git
 cd enid
 pip install -e .
+enid init
 ```
 
-This will install ENID and make the `enid` command globally available.
+Keep the cloned folder: ENID runs from it, and your Claude setup is saved in it.
 
-### Setting Up Quick Navigation (Windows Only)
+`enid init` creates your folders, sets up `enid jump`, and offers to restore the saved Claude setup.
 
-Quick directory navigation is automatically enabled during installation. Simply run `enid init` to set up the command.
+### PowerShell
+
+`enid jump` needs PowerShell to allow local scripts. If `enid init` says it does not, run this once in
+PowerShell and then run `enid init` again:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
 
 ## Quick Start
 
@@ -42,14 +54,23 @@ Quick directory navigation is automatically enabled during installation. Simply 
 enid init
 ```
 
-This creates the following structure at your configured root (default: `D:/`):
+ENID picks the drive like this, and shows it before creating anything:
+
+| You run | Drive used |
+|---|---|
+| `enid init` from `E:` (any drive except `C:`) | `E:` |
+| `enid init` from `C:` | `D:`, or `C:` if there is no `D:` |
+| `enid init F:` | `F:` |
+
+Running it again is safe: existing folders are left as they are. It creates:
 
 ```
 D:/
 ├── Projects/           # Client-based projects
 ├── Playground/         # Experimental projects
 │   ├── Active/
-│   └── Archive/
+│   ├── Archive/
+│   └── Legacy/
 ├── Personal/           # Personal files
 │   ├── Photos/
 │   ├── Videos/
@@ -129,8 +150,33 @@ enid archive MyProject
 ### Initialize
 
 ```bash
-enid init                                    # Initialize folder structure
+enid init                                    # Set up this device
+enid init <drive>                            # Set up on a specific drive, e.g. enid init E:
+enid init --yes                              # Skip the questions
 ```
+
+### Claude Code Setup
+
+```bash
+enid claude sync                             # Back up, commit and push to GitHub
+enid claude backup                           # Only save this device's Claude setup into the repo
+enid claude restore                          # Put the saved setup on this device
+```
+
+Backup copies `CLAUDE.md`, `settings.json`, `keybindings.json`, `skills`, `agents`, `commands`,
+`workflows`, `hooks`, `rules`, `output-styles` and the list of installed plugins into `claude/`.
+
+**It syncs by itself:** the saved settings include a hook that runs `enid-py claude sync --auto` in the
+background after each Claude reply. If nothing changed, it does nothing. It only commits and pushes the
+`claude/` folder, and stops with a message instead of guessing when it finds a possible secret, a removed
+file or plugin, or newer changes from another device.
+
+To bring changes to another device, run `git pull` in this folder, then `enid claude restore`.
+
+- Not copied: login credentials, chat history, memory, MCP servers, and skills synced from claude.ai.
+- Backup stops if it finds something that looks like a password or key. It cannot catch everything, so
+  review the changes before pushing to a public repo.
+- Restore keeps a copy of every file it replaces in `~/.claude/backups/`.
 
 ### Create
 
@@ -148,6 +194,7 @@ enid project list                            # List all projects across all clie
 enid active list                             # List all active projects
 enid archive list                            # List all archived projects
 enid archive list <client_name>              # List archived projects for a client
+enid legacy list [client_name]               # List legacy projects
 enid playground list                         # List playground projects
 ```
 
@@ -158,23 +205,31 @@ enid archive <project_name>                  # Archive a project
 enid archive list [client_name]              # List archived projects
 ```
 
+### Legacy
+
+```bash
+enid legacy                                  # Move the current project's Src files into its Legacy folder
+```
+
 ### Navigation
 
 ```bash
-enid jump                                    # Interactive navigation with automatic CD
+enid jump                                    # Pick a project and go to it
+enid jump clients                            # Pick a client and go to its Active folder
+enid jump playground                         # Go to Playground/Active
 ```
 
-**Note:** The `enid jump` command allows you to select a project and automatically changes your Command Prompt directory to it.
+Works in Command Prompt and PowerShell.
+
+### Environment Files
+
+```bash
+enid env collect                             # Copy .env files from active projects to "Environment Variables"
+```
 
 ## Configuration
 
-To customize the root directory and paths, edit the configuration section in `enid/cli.py`:
-
-```python
-ROOT = Path("D:/")
-PROJECTS_DIR = ROOT / "Projects"
-PLAYGROUND_DIR = ROOT / "Playground"
-```
+`enid init` remembers the chosen drive in `~/.enid/config.json`. To change it, run `enid init <drive>`.
 
 ## Workflow Example
 

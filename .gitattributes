@@ -1,0 +1,2 @@
+# Keep the saved Claude setup byte-for-byte (hook scripts break if line endings change)
+claude/** -text

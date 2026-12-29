@@ -1,0 +1,8 @@
+{
+  "marketplaces": {
+    "ecc": "https://github.com/affaan-m/ECC.git"
+  },
+  "plugins": [
+    "ecc@ecc"
+  ]
+}
